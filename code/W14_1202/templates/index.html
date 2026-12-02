@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Raspberry Pi Camera Stream</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font-family: Arial, sans-serif; text-align:center; margin:20px; }
+img { max-width: 100%; height: auto; border: 2px solid #444; }
+#controls { margin-top: 12px; }
+</style>
+</head>
+<body>
+<h2>Raspberry Pi Camera Live Stream</h2>
+<p>LIVE</p>
+<!-- MJPEG strem IMG tag-->
+<img id="stream" src="{{ url_for('video_feed') }}" alt="Camera stream">
+</body>
+</html>
