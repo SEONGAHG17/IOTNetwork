@@ -2,56 +2,56 @@
 
 ## 1. Python Flask 백엔드 코드 (`1118_flask.py`)
 
-MCP3008(ADC 칩)과 SPI 통신을 수행하여 수위 센서의 아날로그 출력 전압을 1초마다 측정하고, 웹 브라우저에 JSON 형태로 제공하는 서버 코드입니다.
+from flask import Flask, render_template, redirect, url_for, jsonify  # Flask 웹 프레임워크 및 HTML 렌더링·리다이렉트·JSON 응답 기능 임포트 (원본의 'From' 오타 수정 반영)
+import spidev  # 라즈베리파이에서 SPI 통신을 제어하기 위한 spidev 라이브러리 임포트
+from time import sleep  # 측정 주기 대기를 위한 sleep 함수 임포트
 
-### 1-1. 라이브러리 임포트 및 전역 변수 설정
+val_water = {"water_val" : "0"}  # 수위 센서 전압 값을 문자열로 보관할 딕셔너리 생성 (초기값 "0")
+app = Flask(__name__)  # 현재 모듈을 기준으로 Flask 웹 애플리케이션 객체 생성
 
-* `From flask import Flask, render_template, redirect, url_for, jsonify`: 웹 서버 구동(`Flask`), HTML 렌더링(`render_template`), 경로 이동(`redirect`, `url_for`), JSON 응답 반환(`jsonify`) 모듈을 불러옵니다. *(주의: 실제 실행 시 파이썬 문법에 맞게 대문자 `From`을 소문자 `from`으로 수정해야 합니다.)*
-* `import spidev`: 라즈베리파이의 하드웨어 SPI 인터페이스를 제어하기 위한 라이브러리를 불러옵니다.
-* `from time import sleep`: 측정 주기를 제어하기 위해 지연 함수(`sleep`)를 불러옵니다.
-* `val_water = {"water_val" : "0"}`: 측정된 수위 전압 값을 문자열 형태로 저장하는 전역 딕셔너리이며 초기값은 `"0"`입니다.
-* `app = Flask(__name__)`: 현재 실행 모듈을 기준으로 Flask 애플리케이션 인스턴스를 생성합니다.
+spi = spidev.SpiDev()  # SPI 통신을 제어할 SpiDev 인스턴스 생성
+spi.open(0,0)  # SPI 버스 0번, 칩 선택(CE) 0번 포트 오픈
+spi.max_speed_hz = 1000000  # SPI 통신 클럭 속도를 1,000,000Hz(1MHz)로 설정
+spi.mode = 3  # SPI 통신 모드(클럭 극성 및 위상 조합)를 3으로 설정
+WATER_CHANNEL = 0  # 수위 센서가 연결된 MCP3008 ADC 입력 채널 번호를 0번(CH0)으로 지정
 
-### 1-2. SPI 통신 초기화 및 ADC 아날로그 값 읽기
+def readAnalog(channel):  # 지정한 ADC 채널의 아날로그-디지털 변환 값을 읽어오는 함수 정의
+    r = spi.xfer2([1, (8 + channel) << 4, 0])  # 시작 비트(1)와 채널 선택 비트를 담은 3바이트 송수신 후 응답 리스트 r 저장
+    adc_out = ((r[1]&3) << 8) + r[2]  # 응답의 하위 10비트((r[1]의 하위 2비트 << 8) + r[2])를 조합해 0~1023 정수 생성
+    return adc_out  # 변환된 10비트 디지털 값 반환
 
-* `spi = spidev.SpiDev()`: SPI 장치 제어를 위한 `SpiDev` 객체를 생성합니다.
-* `spi.open(0,0)`: SPI 버스 `0`번, 칩 선택(CE) `0`번 포트를 활성화합니다.
-* `spi.max_speed_hz = 1000000`: SPI 클럭 전송 속도를 `1,000,000Hz` (`1MHz`)로 설정합니다.
-* `spi.mode = 3`: 클럭 극성(CPOL)과 위상(CPHA) 설정인 SPI 모드 `3`을 지정합니다.
-* `WATER_CHANNEL = 0`: 수위 센서가 연결된 MCP3008의 입력 채널 번호를 `0`번(`CH0`)으로 지정합니다.
-* `def readAnalog(channel):`: 지정된 ADC 채널에서 디지털 변환 값을 읽어오는 함수를 정의합니다.
-* `r = spi.xfer2([1, (8 + channel) << 4, 0])`: 시작 비트(`1`)와 싱글-엔디드 모드 및 채널 선택 비트를 포함한 3바이트를 전송하고, 동시에 MCP3008로부터 3바이트 응답을 받아 리스트 `r`에 저장합니다.
-* `adc_out = ((r[1]&3) << 8) + r[2]`: 응답 바이트 중 두 번째 바이트의 하위 2비트(`r[1] & 3`)를 상위 비트로 8칸 이동시키고 세 번째 바이트(`r[2]`)를 더해 `0 ~ 1023` 범위의 10비트 정수를 조합합니다.
-* `return adc_out`: 변환된 10비트 정수 값을 반환합니다.
+def main():  # 수위 센서의 전압을 반복 측정해 전역 상태에 기록하는 함수 정의
+    while True:  # 측정 루프를 무한 반복
+        voltage = readAnalog(WATER_CHANNEL) * 3.3/1024  # 0~1023 디지털 값을 3.3V 기준 전압 비율로 환산
+        val_water["water_val"] = str(voltage)  # 계산된 전압 값을 문자열로 변환해 val_water 딕셔너리에 저장
+        print(voltage)  # 터미널 콘솔에 현재 측정된 전압 출력
+        sleep(1)  # 1초 동안 대기 후 다음 측정 수행
+    return redirect(url_for("home"))  # 루프 종료 시 홈 경로('/')로 이동 (while True로 인해 실제 도달하지 않음)
 
-### 1-3. 수위 측정 루프 및 Flask 라우팅
 
-* `def main():`: 수위 센서의 전압을 주기적으로 측정하여 전역 상태에 기록하는 메인 루프 함수입니다.
-* `while True:`: 측정이 시작되면 수위 값을 계속 갱신하도록 무한 반복합니다.
-* `voltage = readAnalog(WATER_CHANNEL) * 3.3/1024`: `0 ~ 1023` 단계의 디지털 값을 기준 전압 `3.3V` 비율(`3.3 / 1024`)로 환산해 실제 전압 값을 계산합니다.
-* `val_water["water_val"] = str(voltage)`: 계산된 전압 실수값을 문자열로 변환해 전역 딕셔너리 `val_water`에 갱신합니다.
-* `print(voltage)`: 서버 터미널 콘솔에 현재 측정된 전압 값을 출력합니다.
-* `sleep(1)`: 다음 측정까지 `1초`간 대기합니다.
-* `return redirect(url_for("home"))`: 루프 종료 시 홈 화면으로 이동하도록 작성된 반환문입니다. *(앞선 `while True` 무한 루프로 인해 실제로는 도달하지 않습니다.)*
-* `@app.route("/water")`: 클라이언트가 `/water` 경로로 GET 요청을 보낼 때 아래 함수를 연결합니다.
-* `def get_water():`: 현재 저장된 수위 값을 반환하는 API 핸들러 함수입니다.
-* `return jsonify({"water" : val_water["water_val"]})`: 현재 수위 전압 값을 `{"water": "..."}` 형식의 JSON 데이터로 응답합니다.
-* `@app.route("/")`: 루트 경로(`/`) 접속 시 실행할 함수를 지정합니다.
-* `def home():`: 기본 웹 페이지를 반환하는 뷰 함수입니다.
-* `return render_template("index.html")`: `templates/index.html` 파일을 렌더링하여 브라우저에 전송합니다.
-* `@app.route("/on")`: `/on` 경로 요청을 처리하는 라우트입니다.
-* `def water_on():`: 측정 시작 버튼 클릭 시 호출되는 함수입니다.
-* `main()`: 수위 측정 루프(`main()`)를 실행합니다.
-* `return redirect(url_for("home"))`: 처리 후 메인 화면(`/`)으로 리다이렉트합니다.
-* `@app.route("/off")`: `/off` 경로 요청을 처리하는 라우트입니다.
-* `def water_off():`: 측정 중지/초기화 버튼 클릭 시 호출되는 함수입니다.
-* `val_water["water_val"] = "0"`: 저장된 수위 전압 문자열을 `"0"`으로 초기화합니다.
-* `return redirect(url_for("home"))`: 초기화 후 메인 화면(`/`)으로 리다이렉트합니다.
+@app.route("/water")  # '/water' URL 경로로 들어오는 요청을 아래 함수와 연결
+def get_water():  # 현재 저장된 수위 전압 값을 JSON으로 응답하는 뷰 함수 정의
+    return jsonify({"water" : val_water["water_val"]})  # {"water": 값} 형태의 JSON 데이터 반환
 
-### 1-4. 웹 서버 실행 진입점
 
-* `if __name__ == "__main__":`: 해당 스크립트가 메인 프로그램으로 직접 실행될 때만 내부 코드를 실행합니다.
-* `app.run(host="192.168.1.116", port=8000)`: 지정한 IP 주소(`192.168.1.116`)와 포트(`8000`)에서 Flask 웹 서버를 구동합니다.
+@app.route("/")  # 기본 루트 경로('/') 요청을 아래 함수와 연결
+def home():  # 메인 웹 페이지를 렌더링하는 뷰 함수 정의
+    return render_template("index.html")  # templates/index.html 파일을 읽어 브라우저에 응답
+
+@app.route("/on")  # '/on' URL 경로 요청을 아래 함수와 연결
+def water_on():  # 측정 시작 버튼 클릭 시 호출되는 라우트 핸들러 정의
+    main()  # 수위 측정 루프 함수 main() 실행
+    return redirect(url_for("home"))  # 실행 종료 후 홈 경로('/')로 리다이렉트
+
+@app.route("/off")  # '/off' URL 경로 요청을 아래 함수와 연결
+def water_off():  # 측정 중지/초기화 버튼 클릭 시 호출되는 라우트 핸들러 정의
+    val_water["water_val"] = "0"  # 저장된 수위 전압 값을 초기값 "0"으로 되돌림
+    return redirect(url_for("home"))  # 초기화 후 홈 경로('/')로 리다이렉트
+
+
+if __name__ == "__main__":  # 이 파일을 직접 실행했을 때만 아래 서버 구동 코드 실행
+    app.run(host="192.168.1.116", port=8000)  # 지정한 호스트 IP(192.168.1.116)와 포트(8000)로 Flask 서버 시작[span_0](start_span)[span_0](end_span)
+
 
 ---
 
